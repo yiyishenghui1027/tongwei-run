@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7f9">
+  <meta name="description" content="带上招牌笑容，跳过仙人掌、躲开飞鸟。佟巍跳跳龙，一款可以用键盘和手机玩的快乐跑酷小游戏。">
+  <title>佟巍跳跳龙 · 笑着向前跑</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="佟巍跳跳龙首页"><span class="brand-symbol">t<span>•</span></span><span>佟巍跳跳龙<span class="brand-en">TONGWEI RUN CLUB</span></span></a>
+      <nav class="toolbar" aria-label="游戏工具">
+        <button class="text-button" id="helpButton" aria-label="查看游戏玩法"><span class="help-icon">?</span><span class="desktop-label">怎么玩</span></button>
+        <span class="toolbar-divider"></span>
+        <button class="icon-button" id="soundButton" aria-label="开启音效" title="开启音效"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M11 4 6 8H3v8h3l5 4V4Z"/><path class="sound-waves" d="M15 8c2 2 2 6 0 8m3-11c4 4 4 10 0 14"/><path class="sound-slash" d="m16 9 6 6m0-6-6 6"/></svg></button>
+        <button class="icon-button" id="pauseButton" aria-label="暂停游戏" title="暂停 / 继续（P）" disabled><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5v14M16 5v14"/></svg></button>
+      </nav>
+    </header>
+
+    <main>
+      <section class="intro" aria-labelledby="gameTitle">
+        <div>
+          <p class="eyebrow"><span class="little-sun">✳</span> 今日任务：把烦恼甩在身后</p>
+          <h1 id="gameTitle">佟巍<span>跳跳龙</span><span class="title-period">.</span></h1>
+          <p class="intro-copy">带上你的招牌笑容，今天也要一路向前。</p>
+        </div>
+        <div class="run-stamp" aria-hidden="true"><span>KEEP SMILING</span><svg viewBox="0 0 60 45" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M16 11c3-3 7-3 10 0m9 0c3-3 7-3 10 0M13 23c7 19 31 19 38 0"/><path d="m3 4 5 4M53 3l-4 5"/></svg><span>KEEP RUNNING</span></div>
+      </section>
+
+      <section class="game-shell" aria-label="佟巍跳跳龙游戏">
+        <div class="arena" id="arena">
+          <div class="scoreboard" aria-live="off">
+            <div class="current-score"><span class="score-label">本次里程</span><span class="score-number" id="score">00000<span>m</span></span></div>
+            <div class="record"><span class="score-label"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6 3h8v5a4 4 0 0 1-8 0V3Zm0 1H3v3a3 3 0 0 0 4 3m7-6h3v3a3 3 0 0 1-4 3m-3 2v4m-4 1h8"/></svg>个人最佳</span><span class="best-number" id="best">00000</span></div>
+          </div>
+          <canvas id="game" aria-label="跑酷游戏场景，使用空格跳跃，向下键下蹲" tabindex="0"></canvas>
+          <div class="overlay" id="overlay">
+            <div class="overlay-inner">
+              <p class="overlay-kicker" id="overlayKicker">JUST ONE MORE JUMP</p>
+              <h2 id="overlayTitle">准备好，笑着出发。</h2>
+              <p id="overlayCopy" class="overlay-copy">前方有点小障碍，但问题不大。</p>
+              <button class="start-button" id="startButton"><svg viewBox="0 0 20 20" fill="currentColor"><path d="m6 3 11 7L6 17V3Z"/></svg><span id="startLabel">开始奔跑</span></button>
+              <p class="space-hint" id="spaceHint">或按 <kbd>空格</kbd> 开始</p>
+            </div>
+          </div>
+          <div class="milestone" id="milestone" role="status"></div>
+          <span class="scene-caption" id="sceneCaption">晴空万里 · 适合出发</span>
+          <span class="scene-coordinate" aria-hidden="true">SMILE / JUMP / REPEAT</span>
+        </div>
+        <div class="game-status"><span><span class="status-mark">✳</span><span id="statusText">起跑线已就位，就等你啦</span></span><span class="speed"><i></i><span id="speedLabel">准备就绪</span></span></div>
+      </section>
+
+      <section class="control-guide" aria-label="操作说明">
+        <div class="guide-item"><span class="key-group"><kbd>SPACE</kbd><span class="or">/</span><kbd>↑</kbd></span><span><strong>轻松一跃</strong><small>长按跳得更高</small></span></div>
+        <div class="guide-item"><kbd class="single-key">↓</kbd><span><strong>低头闪避</strong><small>躲开迎面飞鸟</small></span></div>
+        <div class="guide-item"><kbd class="single-key">P</kbd><span><strong>歇口气</strong><small>暂停，随时再出发</small></span></div>
+        <p class="guide-note">没有终点，<br>只有更开心的下一步。<span>☺</span></p>
+      </section>
+      <div class="touch-controls"><button id="duckButton" class="touch-duck">↓ <span>按住下蹲</span></button><button id="jumpButton" class="touch-jump">↑ <span>点击跳跃</span></button></div>
+    </main>
+
+    <footer><span>A LITTLE GAME. A BIG SMILE.</span><span>灵感来自经典小恐龙 <span class="footer-star">✦</span> 快乐由你创造</span><span class="version">EST. 2026 / V1.0</span></footer>
+  </div>
+  <dialog id="helpDialog">
+    <button id="closeHelp" class="dialog-close" aria-label="关闭说明">×</button><span class="dialog-sun">✳</span><h2>简单玩，开心跑。</h2>
+    <p>空格或 ↑ 起跳，按住可以跳得更高。按住 ↓ 下蹲躲开飞鸟，空中按 ↓ 可以快速落地。</p><p>手机上点击场景或「点击跳跃」，按住「下蹲」闪避。奔跑距离越远，速度越快。每 100 米会迎来一个小里程碑。</p><p>撞到障碍就再来一次。最高分会保存在当前浏览器，按 P 或右上角按钮暂停。</p><button class="start-button" id="gotIt">知道啦，出发</button>
+  </dialog>
+  <script src="game-core.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

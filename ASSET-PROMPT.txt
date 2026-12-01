@@ -1,0 +1,6 @@
+Tool: built-in imagegen
+Input: user-provided portrait photograph (reference/edit target)
+Output: dist/assets/tongwei-head.png
+Transparent background: true
+
+Use case: background-extraction. Asset type: transparent head cutout for a friendly browser runner game. Edit target: the attached photo. Extract ONLY the man's entire head, including all hair, both ears, face, chin and a very short neck stub. Remove ALL background, chair, shoulders, shirt and torso to real alpha transparency. Preserve the exact photographic face, smile, skin texture and hairstyle from the input; do not cartoonize, beautify or change identity. Head centered and tightly framed with around 5 percent empty transparent margin. Smooth clean silhouette. No text, no border, no outline, no shadow, no extra items. The result will be placed onto an animated cartoon body in a game.
