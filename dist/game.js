@@ -7,19 +7,33 @@
   let worldW=1100, worldH=402, clock=0, last=0, soundEnabled=false, audio, best=0, jumpPointer=null, duckPointer=null, jumpKeyHeld=false;
   let particles=[], milestoneTimer=0, shake=0, bestAtStart=0, newRecordShown=false;
   try {best=Math.max(0,Number(localStorage.getItem('tongwei-run-best'))||0);} catch {}
-  const head=new Image(); head.src='assets/tongwei-head.png';
+  const head=new Image(), headSprites=new Map();
+  head.onload=()=>{
+    for(const [w,h] of [[58,64],[44,48]]){
+      const sprite=document.createElement('canvas');sprite.width=w*3;sprite.height=h*3;
+      const spriteCtx=sprite.getContext('2d');spriteCtx.imageSmoothingQuality='high';
+      spriteCtx.drawImage(head,0,0,sprite.width,sprite.height);headSprites.set(w,sprite);
+    }
+  };
+  head.src='assets/tongwei-head.png';
   const palette={ink:'#2c3941',orange:'#ed7145',faint:'#e4e9ec',cloud:'#dce3e7',sand:'#cdd5db'};
 
   function resize(){
     const r=canvas.getBoundingClientRect();
     const dpr=Math.min(window.devicePixelRatio||1,2);
-    canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+    const width=Math.round(r.width*dpr),height=Math.round(r.height*dpr);
+    if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
     worldW=Math.max(560,r.width);worldH=402;
     state.width=worldW;state.x=Math.min(150,worldW*.19);state.ground=310;
   }
   new ResizeObserver(resize).observe(canvas);resize();
   function padded(n){return Math.floor(n).toString().padStart(5,'0');}
-  function updateScore(){ $('score').innerHTML=padded(state.score)+'<span>m</span>';$('best').textContent=padded(best); }
+  const scoreText=$('score').firstChild;
+  function updateScore(){
+    const score=padded(state.score),record=padded(best);
+    if(scoreText.nodeValue!==score)scoreText.nodeValue=score;
+    if($('best').textContent!==record)$('best').textContent=record;
+  }
   updateScore();
   function beep(type){
     if(!soundEnabled)return;
@@ -172,7 +186,8 @@
   }
   function drawHead(x,y,w,h,tilt){
     ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
-    if(head.complete&&head.naturalWidth){ctx.drawImage(head,-w/2,-h,w,h);}
+    const sprite=headSprites.get(w);
+    if(sprite){ctx.drawImage(sprite,-w/2,-h,w,h);}
     else{ // The photographic cutout is preferred; this keeps the first frame usable while it decodes.
       ctx.fillStyle='#b87e64';ctx.beginPath();ctx.ellipse(0,-h*.48,w*.42,h*.46,0,0,Math.PI*2);ctx.fill();
       ctx.fillStyle='#26343c';ctx.beginPath();ctx.ellipse(0,-h*.8,w*.43,h*.2,0,Math.PI,Math.PI*2);ctx.fill();
@@ -192,11 +207,14 @@
     // The shadow stays on the ground when the runner jumps.
     ctx.fillStyle='#2c394114';ctx.beginPath();ctx.ellipse(x,state.ground+3,Math.max(10,24-state.y*.07),3,0,0,Math.PI*2);ctx.fill();
     ctx.translate(x,y);
+    ctx.lineCap='round';
     if(ducking){
+      const stride=Math.sin(phase)*9;
       ctx.save();ctx.translate(7,-25);ctx.rotate(.68);roundRect(-14,-17,28,33,9,palette.orange);ctx.restore();
-      line([[-4,-20],[-18,-10],[-22,-3]],palette.ink,9);line([[8,-18],[23,-9],[30,-3]],palette.ink,9);
-      roundRect(-30,-6,15,6,3,palette.ink);roundRect(23,-6,16,6,3,palette.ink);
-      drawHead(19,-28,44,48,.14);
+      line([[-4,-20],[-18-stride*.6,-10],[-22-stride,-3]],palette.ink,9);
+      line([[8,-18],[23+stride*.6,-9],[30+stride,-3]],'#475762',9);
+      roundRect(-30-stride,-6,15,6,3,palette.ink);roundRect(23+stride,-6,16,6,3,palette.ink);
+      drawHead(19,-28,44,48,.14+Math.sin(phase*.5)*.02);
     }else{
       const step=airborne?.65:Math.sin(phase);
       ctx.lineCap='round';
@@ -242,8 +260,9 @@
       if(state.score>bestAtStart&&bestAtStart>0&&!newRecordShown){newRecordShown=true;$('statusText').textContent='超越自己！每一步都是新纪录';}
       if(state.mode==='running'){
         best=Math.max(best,state.score);updateScore();
-        $('speedLabel').textContent=`${(state.speed/340).toFixed(1)}× 速度`;
-        if(state.score>=300)$('sceneCaption').textContent='好状态 · 保持这个节奏';
+        const speedText=`${(state.speed/340).toFixed(1)}× 速度`;
+        if($('speedLabel').textContent!==speedText)$('speedLabel').textContent=speedText;
+        if(state.score>=300&&$('sceneCaption').textContent!=='好状态 · 保持这个节奏')$('sceneCaption').textContent='好状态 · 保持这个节奏';
       }
     }
     if(state.mode!=='paused'){stepParticles(dt);shake=Math.max(0,shake-dt);if(milestoneTimer>0){milestoneTimer-=dt;if(milestoneTimer<=0)$('milestone').classList.remove('show');}}
