@@ -35,6 +35,7 @@
   }
   function start(){
     if($('helpDialog').open)return;
+    if($('lossDialog').open)$('lossDialog').close();
     C.start(state);particles=[];shake=0;newRecordShown=false;bestAtStart=best;
     $('overlay').classList.add('hidden');shell.classList.remove('paused','game-over');
     $('pauseButton').disabled=false;$('pauseButton').setAttribute('aria-label','暂停游戏');
@@ -56,6 +57,8 @@
     $('speedLabel').parentElement.classList.remove('active');$('speedLabel').textContent='休息一下';
     $('statusText').textContent=`已越过 ${state.passed} 个障碍，下次一定跑更远`;
     showOverlay(isBest?'A NEW PERSONAL BEST':'EVERY JUMP IS A NEW START',isBest?'新纪录，笑容加分！':'哎呀，小问题。',`这次跑了 ${state.score} 米。${isBest?'你又超越了自己。':'调整一下，快乐再出发。'}`,'再跑一次','按 <kbd>空格</kbd> 再来一次');
+    $('lossScore').textContent=`本次跑了 ${state.score} 米 · 最佳 ${best} 米`;
+    if(!$('lossDialog').open)$('lossDialog').showModal();
     updateScore();
   }
   function pause(){
@@ -75,6 +78,13 @@
     if(C.jump(state))beep('jump');
   }
   $('startButton').addEventListener('click',()=>state.mode==='paused'?pause():start());
+  $('retryButton').addEventListener('click',start);
+  $('closeLoss').addEventListener('click',()=>$('lossDialog').close());
+  $('lossDialog').addEventListener('click',e=>{
+    if(e.target!==$('lossDialog'))return;
+    const r=e.target.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)e.target.close();
+  });
   $('pauseButton').addEventListener('click',pause);
   $('soundButton').addEventListener('click',()=>{
     soundEnabled=!soundEnabled;$('soundButton').classList.toggle('sound-on',soundEnabled);
@@ -86,6 +96,10 @@
   $('helpDialog').addEventListener('click',e=>{if(e.target===$('helpDialog')){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeHelp();}});
   window.addEventListener('keydown',e=>{
     if($('helpDialog').open)return;
+    if($('lossDialog').open){
+      if(['Space','ArrowUp'].includes(e.code)){e.preventDefault();if(!e.repeat&&!jumpKeyHeld){jumpKeyHeld=true;start();}}
+      return;
+    }
     if(['Space','ArrowUp','ArrowDown','KeyP'].includes(e.code))e.preventDefault();
     if(['Space','ArrowUp'].includes(e.code)&&!e.repeat&&!jumpKeyHeld){jumpKeyHeld=true;jumpAction();}
     if(e.code==='ArrowDown'){C.duck(state,true);}

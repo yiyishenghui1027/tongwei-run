@@ -8,6 +8,7 @@
   <title>佟巍跳跳龙 · 笑着向前跑</title>
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="stylesheet" href="style.css">
+  <link rel="preload" href="assets/game-over.png" as="image">
 </head>
 <body>
   <div class="app">
@@ -68,6 +69,11 @@
   <dialog id="helpDialog">
     <button id="closeHelp" class="dialog-close" aria-label="关闭说明">×</button><span class="dialog-sun">✳</span><h2>简单玩，开心跑。</h2>
     <p>空格或 ↑ 起跳，按住可以跳得更高。按住 ↓ 下蹲躲开飞鸟，空中按 ↓ 可以快速落地。</p><p>手机上点击场景或「点击跳跃」，按住「下蹲」闪避。奔跑距离越远，速度越快。每 100 米会迎来一个小里程碑。</p><p>撞到障碍就再来一次。最高分会保存在当前浏览器，按 P 或右上角按钮暂停。</p><button class="start-button" id="gotIt">知道啦，出发</button>
+  </dialog>
+  <dialog id="lossDialog" class="loss-dialog" aria-label="游戏结束">
+    <button id="closeLoss" class="loss-close" aria-label="关闭失败图片">×</button>
+    <img src="assets/game-over.png" alt="游戏失败彩蛋：金色闪电中的人物海报" width="1141" height="1378" decoding="async">
+    <div class="loss-actions"><p id="lossScore"></p><button class="start-button" id="retryButton">再跑一次</button></div>
   </dialog>
   <script src="game-core.js"></script>
   <script src="game.js"></script>
