@@ -22,7 +22,7 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
       attrs, handlers, dataset: { src: attrs['data-src'] }, disabled: /\bdisabled\b/.test(match[2]),
       open: false, textContent: '', firstChild: { nodeValue: '' }, classList: classList(), parentElement: { classList: classList() },
       getAttribute: k => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; },
-      addEventListener: (k, f) => { handlers[k] = f; },
+      addEventListener: (k, f) => { handlers[k] = f; }, setPointerCapture() {},
       showModal() { this.open = true; }, close() { this.open = false; },
       get src() { return attrs.src; }, set src(v) { attrs.src = v; },
       getBoundingClientRect: () => ({ width: 390, height: 378, left: 0, top: 0, right: 390, bottom: 378 })
@@ -36,7 +36,9 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
     pause() { this.pauses++; this.paused = true; }, load() { this.error = null; }
   });
   refs.game.getContext = () => context;
-  const document = { hidden: false, getElementById: id => refs[id], querySelector: () => ({ classList: classList() }),
+  const touchControls = { handlers: {}, addEventListener(k, f) { this.handlers[k] = f; } };
+  const document = { hidden: false, getElementById: id => refs[id],
+    querySelector: selector => selector === '.touch-controls' ? touchControls : { classList: classList() },
     addEventListener: (k, f) => { documentEvents[k] = f; },
     createElement: () => ({ width: 0, height: 0, getContext: () => cacheAvailable ? context : null }) };
   const window = { devicePixelRatio: 3, RunnerCore: { ...C, createState() { return state = C.createState(); } },
@@ -44,7 +46,7 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
   vm.runInNewContext(source, { window, document, ResizeObserver: class { observe() {} }, Math,
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
     requestAnimationFrame: f => { raf = f; }, setTimeout: f => idle.push(f) });
-  return { refs, music, portrait, events, documentEvents, document, drawn, storage, idle,
+  return { refs, music, portrait, events, documentEvents, document, drawn, storage, idle, touchControls,
     get state() { return state; }, get paints() { return paints; },
     async load() { portrait.complete = true; portrait.naturalWidth = 192; await portrait.onload(); },
     click(id) { refs[id].handlers.click(); }, frame(ts) { raf(ts); }
@@ -68,7 +70,7 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
   g.click('soundButton'); assert.equal(g.music.paused, false);
   g.click('pauseButton'); assert.equal(g.state.mode, 'paused'); assert.equal(g.music.paused, true);
   g.click('pauseButton'); assert.equal(g.state.mode, 'running'); assert.equal(g.music.paused, false);
-  g.refs.duckButton.handlers.pointerdown({ preventDefault() {}, pointerId: 1, currentTarget: { setPointerCapture() {} } });
+  g.refs.duckButton.handlers.pointerdown({ preventDefault() {}, pointerId: 1, button: 0 });
   assert.equal(g.state.ducking, true);
   g.events.blur();
   assert.equal(g.state.ducking, false, 'Focus changes release held controls');
@@ -100,6 +102,26 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
   g.events.online();
   assert.equal(g.music.paused, false, 'Network recovery resumes interrupted audio');
   assert.equal(g.music.currentTime, 8, 'Network recovery keeps the current playback position');
+
+  const touch = boot(); await touch.load(); touch.click('startButton');
+  for (const surface of [touch.refs.arena, touch.touchControls]) {
+    for (const type of ['contextmenu', 'selectstart']) {
+      let prevented = false;
+      surface.handlers[type]({ preventDefault() { prevented = true; } });
+      assert.ok(prevented, `${type} is cancelled on the game controls`);
+    }
+  }
+  assert.equal(touch.documentEvents.contextmenu, undefined, 'The rest of the page keeps its menus');
+  const pointer = (pointerId, button = 0) => ({ pointerId, button, preventDefault() {} });
+  const jump = touch.refs.jumpButton.handlers;
+  jump.pointerdown(pointer(3, 2)); assert.equal(touch.state.holdingJump, false);
+  jump.pointerdown(pointer(3)); assert.equal(touch.state.holdingJump, true);
+  jump.pointercancel(pointer(4)); assert.equal(touch.state.holdingJump, true);
+  jump.lostpointercapture(pointer(3)); assert.equal(touch.state.holdingJump, false);
+  const duck = touch.refs.duckButton.handlers;
+  duck.pointerdown(pointer(5)); assert.equal(touch.state.ducking, true);
+  duck.pointerup(pointer(6)); assert.equal(touch.state.ducking, true);
+  duck.pointerup(pointer(5)); assert.equal(touch.state.ducking, false);
 
   const distances = [];
   for (const hz of [60, 120]) {

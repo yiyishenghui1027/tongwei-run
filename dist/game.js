@@ -187,13 +187,42 @@
   window.addEventListener('pagehide',pauseForPageExit);
   window.addEventListener('pageshow',playMusic);
   window.addEventListener('online',()=>{if(music.error?.code===2)playMusic();});
-  for(const el of [canvas,$('jumpButton')]){
-    el.addEventListener('pointerdown',e=>{e.preventDefault();jumpPointer=e.pointerId;el.setPointerCapture(e.pointerId);jumpAction();});
-    el.addEventListener('pointerup',e=>{if(e.pointerId===jumpPointer){jumpPointer=null;C.releaseJump(state);}});
-    el.addEventListener('pointercancel',()=>{jumpPointer=null;C.releaseJump(state);});
+  function preventNativeMenu(event){event.preventDefault();}
+  for(const surface of [$('arena'),document.querySelector('.touch-controls')]){
+    surface.addEventListener('contextmenu',preventNativeMenu);
+    surface.addEventListener('selectstart',preventNativeMenu);
   }
-  $('duckButton').addEventListener('pointerdown',e=>{e.preventDefault();duckPointer=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);C.duck(state,true);});
-  for(const event of ['pointerup','pointercancel','lostpointercapture'])$('duckButton').addEventListener(event,()=>{duckPointer=null;C.duck(state,false);});
+
+  const releaseEvents=['pointerup','pointercancel','lostpointercapture'];
+  function releaseJumpPointer(event){
+    if(event.pointerId!==jumpPointer)return;
+    jumpPointer=null;
+    C.releaseJump(state);
+  }
+  for(const target of [canvas,$('jumpButton')]){
+    target.addEventListener('pointerdown',event=>{
+      if(event.button!==0||jumpPointer!==null)return;
+      event.preventDefault();
+      jumpPointer=event.pointerId;
+      target.setPointerCapture(event.pointerId);
+      jumpAction();
+    });
+    for(const type of releaseEvents)target.addEventListener(type,releaseJumpPointer);
+  }
+  const duckButton=$('duckButton');
+  duckButton.addEventListener('pointerdown',event=>{
+    if(event.button!==0||duckPointer!==null)return;
+    event.preventDefault();
+    duckPointer=event.pointerId;
+    duckButton.setPointerCapture(event.pointerId);
+    C.duck(state,true);
+  });
+  function releaseDuckPointer(event){
+    if(event.pointerId!==duckPointer)return;
+    duckPointer=null;
+    C.duck(state,false);
+  }
+  for(const type of releaseEvents)duckButton.addEventListener(type,releaseDuckPointer);
 
   function line(points,color,width=1){ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=width;points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));ctx.stroke();}
   function roundRect(x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.5;ctx.stroke();}}
