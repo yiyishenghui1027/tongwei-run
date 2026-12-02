@@ -14,3 +14,57 @@
   -webkit-user-select: none;
   user-select: none;
 }
+
+/* Reserve space for controls within the smallest visible mobile viewport. */
+@media (max-width:600px), (max-width:900px) and (max-height:500px) {
+  .app {
+    height:100vh;
+    height:100svh;
+    display:flex;
+    flex-direction:column;
+    padding:env(safe-area-inset-top,0px) max(14px,env(safe-area-inset-right,0px)) max(10px,env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));
+  }
+  .topbar {height:58px;flex:0 0 58px}
+  .app>main {flex:1;min-height:0;display:flex;flex-direction:column}
+  .intro {padding:12px 0;flex-shrink:0}
+  .eyebrow {margin-bottom:5px;font-size:10px}
+  h1 {font-size:34px}
+  .intro-copy {margin-top:5px;font-size:11px}
+  .run-stamp {display:none}
+  .game-shell {flex:1;min-height:0;max-height:416px;display:flex;flex-direction:column}
+  .arena {height:auto;flex:1;min-height:0}
+  .game-status {flex-shrink:0;min-height:34px;padding:8px 12px;font-size:9px}
+  .scoreboard {top:16px;left:18px;right:18px}
+  .score-number {font-size:24px}
+  .best-number {font-size:20px}
+  .overlay {inset:65px 10px 38px}
+  .overlay-inner {transform:none}
+  .overlay-copy {margin:6px 0 12px}
+  .scene-caption {bottom:12px}
+  .control-guide,.app>footer,.space-hint {display:none}
+  .touch-controls {display:flex;flex:0 0 auto;gap:12px;margin:10px 0 0}
+  .touch-controls button {height:52px;min-height:48px;border-radius:8px;font-size:20px;font-weight:600;touch-action:none}
+  .touch-controls button span {font-size:12px;vertical-align:2px;margin-left:9px;font-weight:500}
+  .touch-duck {background:transparent;border:1px solid #d4dce1;color:#6b7983;width:40%}
+  .touch-jump {background:var(--ink);color:white;border:1px solid var(--ink);flex:1}
+}
+@media (max-width:600px) and (max-height:600px), (max-width:900px) and (max-height:500px) {
+  .topbar {height:48px;flex-basis:48px}
+  .intro {padding:7px 0}
+  .intro h1 {font-size:26px}
+  .eyebrow,.intro-copy {display:none}
+  .overlay-kicker,.overlay-copy {display:none}
+  .overlay h2 {font-size:19px;margin-bottom:10px}
+  .score-label {font-size:9px}
+  .score-number {font-size:20px}
+  .overlay {inset:48px 8px 18px}
+  .scene-caption {display:none}
+}
+@media (max-width:900px) and (max-height:400px) {
+  .intro {display:none}
+  .game-status {display:none}
+  .topbar {height:44px;flex-basis:44px}
+  .game-shell {margin-top:6px}
+  .overlay h2 {display:none}
+  .overlay {inset:45px 8px 8px}
+}
