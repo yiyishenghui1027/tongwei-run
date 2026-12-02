@@ -60,21 +60,71 @@
   function shouldPlayMusic(){
     return soundEnabled&&!document.hidden&&(state.mode==='running'||state.mode==='over');
   }
-  function playMusic(){
-    if(!shouldPlayMusic()||(!music.paused&&!music.error))return;
-    try {
-      if(music.error){
-        const position=music.currentTime;
-        music.load();
-        if(position>0){
-          try {music.currentTime=position;} catch {}
-        }
-      }
+  // Download once; playback and effects share a single audio context.
+  let musicBuffer=null, musicSource=null, musicLoading=null, musicOffset=0, musicStarted=0;
+  let mediaFallback=false, musicGain=null, resumePending=false;
+  function audioContext(){
+    if(!audio){
+      const Context=window.AudioContext||window.webkitAudioContext;
+      if(!Context)return null;
+      audio=new Context({sampleRate:24000});
+      audio.addEventListener('statechange',()=>{
+        if(audio.state==='running')playMusic();
+        else if(shouldPlayMusic())resumeAudio();
+      });
+    }
+    return audio;
+  }
+  function resumeAudio(){
+    if(!audio||audio.state==='running'||audio.state==='closed'||resumePending)return;
+    resumePending=true;
+    Promise.resolve(audio.resume()).catch(()=>{}).finally(()=>{resumePending=false;});
+  }
+  function playMediaFallback(){
+    if(!music.paused&&!music.error)return;
+    try{
+      if(music.error)music.load();
       const playing=music.play();
       if(playing&&playing.then)playing.then(()=>{if(!shouldPlayMusic())music.pause();}).catch(()=>{});
     }catch{}
   }
-  function stopMusic(){music.pause();}
+  function playMusic(){
+    if(!shouldPlayMusic())return;
+    let context;
+    try{context=audioContext();}catch{mediaFallback=true;}
+    if(!context||mediaFallback){playMediaFallback();return;}
+    resumeAudio();
+    if(musicSource)return;
+    if(!musicBuffer){
+      if(!musicLoading){
+        musicLoading=fetch(music.getAttribute('src'))
+          .then(response=>{if(!response.ok)throw new Error('Music download failed');return response.arrayBuffer();})
+          .then(bytes=>context.decodeAudioData(bytes))
+          .then(buffer=>{musicBuffer=buffer;playMusic();})
+          .catch(()=>{mediaFallback=true;if(shouldPlayMusic())playMediaFallback();})
+          .finally(()=>{musicLoading=null;});
+      }
+      return;
+    }
+    musicGain ||= context.createGain();musicGain.gain.value=.4;
+    const source=context.createBufferSource();source.buffer=musicBuffer;source.loop=true;
+    source.connect(musicGain);musicGain.disconnect();musicGain.connect(context.destination);
+    source.start(0,musicOffset%musicBuffer.duration);
+    musicStarted=context.currentTime;musicSource=source;
+  }
+  function stopMusic(){
+    music.pause();
+    if(musicSource){
+      musicOffset=(musicOffset+Math.max(0,audio.currentTime-musicStarted))%musicBuffer.duration;
+      musicSource.stop();musicSource.disconnect();musicSource=null;
+    }
+  }
+  // User gestures also recover contexts interrupted by calls or other apps.
+  for(const event of ['pointerdown','keydown'])document.addEventListener(event,()=>{
+    if(shouldPlayMusic())playMusic();
+  },{capture:true,passive:true});
+  music.addEventListener('canplay',()=>{if(mediaFallback&&shouldPlayMusic())playMediaFallback();});
+  music.addEventListener('pause',()=>{if(mediaFallback&&shouldPlayMusic())playMediaFallback();});
   function preparePoster(){
     if(posterQueued)return;posterQueued=true;
     const load=()=>{const poster=$('lossPoster');if(!poster.getAttribute('src'))poster.src=poster.dataset.src;};
@@ -83,7 +133,7 @@
   function beep(type){
     if(!soundEnabled)return;
     try{
-      audio ||= new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();
+      if(!audioContext()||mediaFallback)return;resumeAudio();
       const oscillator=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
       const tones={jump:[390,630,.1,.045],land:[140,90,.045,.018],milestone:[660,1000,.22,.05],crash:[200,50,.25,.07]};
       const [a,b,d,v]=tones[type]||tones.jump;
@@ -186,7 +236,7 @@
   });
   window.addEventListener('pagehide',pauseForPageExit);
   window.addEventListener('pageshow',playMusic);
-  window.addEventListener('online',()=>{if(music.error?.code===2)playMusic();});
+  window.addEventListener('online',playMusic);
   function preventNativeMenu(event){event.preventDefault();}
   for(const surface of [$('arena'),document.querySelector('.touch-controls')]){
     surface.addEventListener('contextmenu',preventNativeMenu);

@@ -5,7 +5,7 @@ const C = require('../dist/game-core.js');
 const html = fs.readFileSync(require.resolve('../dist/index.html'), 'utf8');
 const source = fs.readFileSync(require.resolve('../dist/game.js'), 'utf8');
 
-function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {}) {
+function boot({ cacheAvailable = true, muted = false, blockAudio = false, bufferedAudio = false } = {}) {
   const refs = {}, events = {}, documentEvents = {}, idle = [], storage = new Map();
   if (muted) storage.set('tongwei-run-muted', '1');
   let state, raf, paints = 0;
@@ -43,10 +43,29 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
     createElement: () => ({ width: 0, height: 0, getContext: () => cacheAvailable ? context : null }) };
   const window = { devicePixelRatio: 3, RunnerCore: { ...C, createState() { return state = C.createState(); } },
     addEventListener: (k, f) => { events[k] = f; }, requestIdleCallback: f => idle.push(f) };
+  const sources = [], contexts = [];
+  let finishDownload, failDownload, downloads = 0;
+  if (bufferedAudio) window.AudioContext = class {
+    constructor() { this.state = 'running'; this.currentTime = 0; this.destination = {}; contexts.push(this); }
+    addEventListener(k, f) { this[k] = f; }
+    resume() { this.state = 'running'; return Promise.resolve(); }
+    decodeAudioData() { return Promise.resolve({ duration: 178 }); }
+    createGain() { return { gain: {}, connect() {}, disconnect() {} }; }
+    createBufferSource() {
+      const node = { connect() {}, disconnect() {}, start(when, offset) { this.offset = offset; }, stop() { this.stopped = true; } };
+      sources.push(node); return node;
+    }
+  };
   vm.runInNewContext(source, { window, document, ResizeObserver: class { observe() {} }, Math,
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    fetch: () => { downloads++; return new Promise((resolve, reject) => {
+      finishDownload = () => resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) });
+      failDownload = () => reject(new Error('offline'));
+    }); },
     requestAnimationFrame: f => { raf = f; }, setTimeout: f => idle.push(f) });
-  return { refs, music, portrait, events, documentEvents, document, drawn, storage, idle, touchControls,
+  return { sources, contexts, get downloads() { return downloads; },
+    async finishDownload(fail = false) { if (fail) failDownload(); else finishDownload(); for(let i=0;i<12;i++) await Promise.resolve(); },
+    refs, music, portrait, events, documentEvents, document, drawn, storage, idle, touchControls,
     get state() { return state; }, get paints() { return paints; },
     async load() { portrait.complete = true; portrait.naturalWidth = 192; await portrait.onload(); },
     click(id) { refs[id].handlers.click(); }, frame(ts) { raf(ts); }
@@ -131,6 +150,29 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
     distances.push(g.state.distance);
   }
   assert.ok(Math.abs(distances[0] - distances[1]) / distances[0] < .02, 'Refresh rate must not change game speed');
+
+  const buffered = boot({ bufferedAudio: true }); await buffered.load(); buffered.click('startButton');
+  assert.equal(buffered.downloads, 1);
+  assert.equal(buffered.music.plays, 0, 'No network streaming alongside buffered playback');
+  buffered.documentEvents.pointerdown(); buffered.documentEvents.keydown();
+  assert.equal(buffered.downloads, 1, 'Repeated gestures share one download');
+  buffered.click('pauseButton'); await buffered.finishDownload();
+  assert.equal(buffered.sources.length, 0, 'Download completion cannot unpause the game');
+  buffered.click('pauseButton');
+  assert.equal(buffered.sources.length, 1); assert.equal(buffered.sources[0].loop, true);
+  buffered.contexts[0].currentTime = 12;
+  buffered.click('pauseButton'); assert.equal(buffered.sources[0].stopped, true);
+  buffered.click('pauseButton'); assert.equal(buffered.sources[1].offset, 12, 'Resume preserves buffered position');
+  buffered.click('retryButton'); assert.equal(buffered.sources.length, 2, 'Retry does not restart music');
+  buffered.contexts[0].state = 'interrupted'; buffered.contexts[0].statechange();
+  assert.equal(buffered.contexts[0].state, 'running', 'OS interruption resumes the shared context');
+  buffered.click('soundButton'); assert.equal(buffered.sources[1].stopped, true);
+  buffered.documentEvents.pointerdown(); assert.equal(buffered.sources.length, 2, 'Gestures cannot bypass mute');
+  buffered.click('soundButton'); assert.equal(buffered.downloads, 1, 'Cached track needs no further network requests');
+  const failedDownload = boot({ bufferedAudio: true }); await failedDownload.load(); failedDownload.click('startButton');
+  await failedDownload.finishDownload(true);
+  assert.equal(failedDownload.music.plays, 1, 'Failed download falls back without stopping gameplay');
+  assert.equal(failedDownload.state.mode, 'running');
 
   const blocked = boot({ blockAudio: true }); await blocked.load(); blocked.click('startButton');
   await Promise.resolve(); await Promise.resolve();
