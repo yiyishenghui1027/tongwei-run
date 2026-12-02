@@ -9,6 +9,8 @@
   let characterReady=false, characterFailed=false, sceneDirty=true, posterQueued=false;
   try {best=Math.max(0,Number(localStorage.getItem('tongwei-run-best'))||0);soundEnabled=localStorage.getItem('tongwei-run-muted')!=='1';} catch {}
   const music=$('backgroundMusic');music.volume=.4;
+  const wechat=/MicroMessenger/i.test(window.navigator?.userAgent||'');
+  let musicBlocked=false;
   const head=$('portraitSource'), headSprites=new Map(), portraitData=head.getAttribute('src');
   async function prepareCharacter(){
     if(characterReady||!head.naturalWidth)return;
@@ -52,7 +54,7 @@
   updateScore();
   function syncSoundButton(){
     $('soundButton').classList.toggle('sound-on',soundEnabled);
-    const label=soundEnabled?'关闭背景音乐和音效':'开启背景音乐和音效';
+    const label=musicBlocked&&soundEnabled?'点击恢复背景音乐':soundEnabled?'关闭背景音乐和音效':'开启背景音乐和音效';
     $('soundButton').setAttribute('aria-label',label);$('soundButton').title=label;
     $('soundButton').setAttribute('aria-pressed',String(soundEnabled));
   }
@@ -62,7 +64,7 @@
   }
   // Download once; playback and effects share a single audio context.
   let musicBuffer=null, musicSource=null, musicLoading=null, musicOffset=0, musicStarted=0;
-  let mediaFallback=false, musicGain=null, resumePending=false;
+  let mediaFallback=wechat, musicGain=null, resumePending=false;
   function audioContext(){
     if(!audio){
       const Context=window.AudioContext||window.webkitAudioContext;
@@ -80,16 +82,29 @@
     resumePending=true;
     Promise.resolve(audio.resume()).catch(()=>{}).finally(()=>{resumePending=false;});
   }
+  function musicNeedsGesture(error){
+    if(error?.name==='AbortError'||!shouldPlayMusic())return;
+    musicBlocked=true;syncSoundButton();
+    $('statusText').textContent='音乐未启动，点右上角声音按钮重试';
+  }
   function playMediaFallback(){
     if(!music.paused&&!music.error)return;
     try{
+      music.preload='auto';
       if(music.error)music.load();
+      // Keep play() directly inside the tap, including in WeChat's webview.
       const playing=music.play();
-      if(playing&&playing.then)playing.then(()=>{if(!shouldPlayMusic())music.pause();}).catch(()=>{});
-    }catch{}
+      if(playing&&playing.then){
+        playing.then(()=>{
+          musicBlocked=false;syncSoundButton();
+          if(!shouldPlayMusic())music.pause();
+        }).catch(musicNeedsGesture);
+      }
+    }catch(error){musicNeedsGesture(error);}
   }
   function playMusic(){
     if(!shouldPlayMusic())return;
+    if(mediaFallback){playMediaFallback();return;}
     let context;
     try{context=audioContext();}catch{mediaFallback=true;}
     if(!context||mediaFallback){playMediaFallback();return;}
@@ -120,9 +135,10 @@
     }
   }
   // User gestures also recover contexts interrupted by calls or other apps.
-  for(const event of ['pointerdown','keydown'])document.addEventListener(event,()=>{
+  for(const event of ['pointerdown','touchend','click','keydown'])document.addEventListener(event,()=>{
     if(shouldPlayMusic())playMusic();
   },{capture:true,passive:true});
+  document.addEventListener('WeixinJSBridgeReady',()=>{if(wechat)playMusic();});
   music.addEventListener('canplay',()=>{if(mediaFallback&&shouldPlayMusic())playMediaFallback();});
   music.addEventListener('pause',()=>{if(mediaFallback&&shouldPlayMusic())playMediaFallback();});
   function preparePoster(){
@@ -131,7 +147,7 @@
     if(window.requestIdleCallback)window.requestIdleCallback(load,{timeout:1800});else setTimeout(load,600);
   }
   function beep(type){
-    if(!soundEnabled)return;
+    if(!soundEnabled||mediaFallback)return;
     try{
       if(!audioContext()||mediaFallback)return;resumeAudio();
       const oscillator=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime;
@@ -203,9 +219,10 @@
   });
   $('pauseButton').addEventListener('click',pause);
   $('soundButton').addEventListener('click',()=>{
+    if(musicBlocked&&soundEnabled){playMusic();return;}
     soundEnabled=!soundEnabled;syncSoundButton();
     try{localStorage.setItem('tongwei-run-muted',soundEnabled?'0':'1');}catch{}
-    if(soundEnabled)playMusic();else stopMusic();
+    if(soundEnabled)playMusic();else{musicBlocked=false;stopMusic();}
   });
   $('helpButton').addEventListener('click',()=>{if(state.mode==='running')pause();$('helpDialog').showModal();});
   function closeHelp(){$('helpDialog').close();}

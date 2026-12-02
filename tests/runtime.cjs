@@ -5,7 +5,7 @@ const C = require('../dist/game-core.js');
 const html = fs.readFileSync(require.resolve('../dist/index.html'), 'utf8');
 const source = fs.readFileSync(require.resolve('../dist/game.js'), 'utf8');
 
-function boot({ cacheAvailable = true, muted = false, blockAudio = false, bufferedAudio = false } = {}) {
+function boot({ cacheAvailable = true, muted = false, blockAudio = false, bufferedAudio = false, wechat = false } = {}) {
   const refs = {}, events = {}, documentEvents = {}, idle = [], storage = new Map();
   if (muted) storage.set('tongwei-run-muted', '1');
   let state, raf, paints = 0;
@@ -41,7 +41,7 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false, buffer
     querySelector: selector => selector === '.touch-controls' ? touchControls : { classList: classList() },
     addEventListener: (k, f) => { documentEvents[k] = f; },
     createElement: () => ({ width: 0, height: 0, getContext: () => cacheAvailable ? context : null }) };
-  const window = { devicePixelRatio: 3, RunnerCore: { ...C, createState() { return state = C.createState(); } },
+  const window = { navigator: { userAgent: wechat ? 'iPhone MicroMessenger/8.0' : 'TestBrowser' }, devicePixelRatio: 3, RunnerCore: { ...C, createState() { return state = C.createState(); } },
     addEventListener: (k, f) => { events[k] = f; }, requestIdleCallback: f => idle.push(f) };
   const sources = [], contexts = [];
   let finishDownload, failDownload, downloads = 0;
@@ -173,6 +173,26 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false, buffer
   await failedDownload.finishDownload(true);
   assert.equal(failedDownload.music.plays, 1, 'Failed download falls back without stopping gameplay');
   assert.equal(failedDownload.state.mode, 'running');
+
+  const wx = boot({ wechat: true, bufferedAudio: true }); await wx.load();
+  wx.documentEvents.WeixinJSBridgeReady(); assert.equal(wx.music.plays, 0, 'Bridge does not autoplay before starting');
+  wx.click('startButton');
+  assert.equal(wx.music.plays, 1, 'WeChat plays native audio synchronously during start tap');
+  assert.equal(wx.downloads, 0, 'WeChat does not wait for a complete fetch/decode');
+  assert.equal(wx.contexts.length, 0, 'WeChat does not create a competing audio context');
+  for(let i=0;i<6;i++) await Promise.resolve();
+  wx.music.paused=true; wx.documentEvents.touchend();
+  assert.equal(wx.music.plays, 2, 'Touch release recovers native audio');
+  for(let i=0;i<6;i++) await Promise.resolve();
+  wx.click('pauseButton'); wx.documentEvents.WeixinJSBridgeReady();
+  assert.equal(wx.music.paused, true, 'Bridge honors manual pause');
+  wx.click('pauseButton'); for(let i=0;i<6;i++) await Promise.resolve();
+  wx.click('soundButton'); wx.documentEvents.touchend(); wx.documentEvents.WeixinJSBridgeReady();
+  assert.equal(wx.music.paused, true, 'Touch and bridge honor mute');
+  const wxBlocked = boot({ wechat: true, bufferedAudio: true, blockAudio: true }); await wxBlocked.load();
+  wxBlocked.click('startButton'); for(let i=0;i<6;i++) await Promise.resolve();
+  assert.equal(wxBlocked.refs.soundButton.attrs['aria-label'], '点击恢复背景音乐');
+  wxBlocked.click('soundButton'); assert.equal(wxBlocked.music.plays, 2, 'Blocked sound button retries without toggling mute');
 
   const blocked = boot({ blockAudio: true }); await blocked.load(); blocked.click('startButton');
   await Promise.resolve(); await Promise.resolve();
