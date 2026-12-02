@@ -57,12 +57,21 @@
     $('soundButton').setAttribute('aria-pressed',String(soundEnabled));
   }
   syncSoundButton();
+  function shouldPlayMusic(){
+    return soundEnabled&&!document.hidden&&(state.mode==='running'||state.mode==='over');
+  }
   function playMusic(){
-    if(!soundEnabled||state.mode!=='running'||document.hidden)return;
+    if(!shouldPlayMusic()||(!music.paused&&!music.error))return;
     try {
-      if(music.error)music.load();
+      if(music.error){
+        const position=music.currentTime;
+        music.load();
+        if(position>0){
+          try {music.currentTime=position;} catch {}
+        }
+      }
       const playing=music.play();
-      if(playing&&playing.then)playing.then(()=>{if(!soundEnabled||state.mode!=='running'||document.hidden)music.pause();}).catch(()=>{});
+      if(playing&&playing.then)playing.then(()=>{if(!shouldPlayMusic())music.pause();}).catch(()=>{});
     }catch{}
   }
   function stopMusic(){music.pause();}
@@ -103,7 +112,6 @@
     $('overlay').classList.remove('hidden');
   }
   function end(){
-    stopMusic();
     C.releaseJump(state);C.duck(state,false);shake=.22;beep('crash');
     burst(state.x,state.ground-state.y-35,13,palette.orange);
     const isBest=state.score>bestAtStart;
@@ -166,9 +174,19 @@
   });
   window.addEventListener('keyup',e=>{if(['Space','ArrowUp'].includes(e.code)){jumpKeyHeld=false;C.releaseJump(state);}if(e.code==='ArrowDown')C.duck(state,false);});
   function releaseControls(){jumpPointer=null;duckPointer=null;jumpKeyHeld=false;C.releaseJump(state);C.duck(state,false);}
-  window.addEventListener('blur',()=>{releaseControls();stopMusic();if(state.mode==='running')pause();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseControls();stopMusic();if(state.mode==='running')pause();}});
-  window.addEventListener('pagehide',()=>{releaseControls();stopMusic();if(state.mode==='running')pause();});
+  function pauseForPageExit(){
+    releaseControls();
+    if(state.mode==='running')pause();
+    else stopMusic();
+  }
+  window.addEventListener('blur',releaseControls);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)pauseForPageExit();
+    else playMusic();
+  });
+  window.addEventListener('pagehide',pauseForPageExit);
+  window.addEventListener('pageshow',playMusic);
+  window.addEventListener('online',()=>{if(music.error?.code===2)playMusic();});
   for(const el of [canvas,$('jumpButton')]){
     el.addEventListener('pointerdown',e=>{e.preventDefault();jumpPointer=e.pointerId;el.setPointerCapture(e.pointerId);jumpAction();});
     el.addEventListener('pointerup',e=>{if(e.pointerId===jumpPointer){jumpPointer=null;C.releaseJump(state);}});

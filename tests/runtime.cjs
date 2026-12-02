@@ -70,20 +70,36 @@ function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {})
   g.click('pauseButton'); assert.equal(g.state.mode, 'running'); assert.equal(g.music.paused, false);
   g.refs.duckButton.handlers.pointerdown({ preventDefault() {}, pointerId: 1, currentTarget: { setPointerCapture() {} } });
   assert.equal(g.state.ducking, true);
+  g.events.blur();
+  assert.equal(g.state.ducking, false, 'Focus changes release held controls');
+  assert.equal(g.state.mode, 'running');
+  assert.equal(g.music.paused, false, 'Focus changes in a visible tab keep music playing');
   g.document.hidden = true; g.documentEvents.visibilitychange();
   assert.equal(g.state.ducking, false); assert.equal(g.state.mode, 'paused'); assert.equal(g.music.paused, true);
+  g.document.hidden = false; g.documentEvents.visibilitychange();
+  assert.equal(g.music.paused, true, 'Returning to a paused game waits for the player');
 
   const lowMemory = boot({ cacheAvailable: false });
   await lowMemory.load(); lowMemory.click('startButton'); lowMemory.frame(20);
   assert.ok(lowMemory.drawn.includes(lowMemory.portrait), 'Face still draws if a sprite canvas cannot be allocated');
   lowMemory.state.obstacles = [{ type: 'cactus', x: lowMemory.state.x - 10, w: 31, h: 55 }];
-  lowMemory.frame(40); assert.equal(lowMemory.state.mode, 'over'); assert.equal(lowMemory.music.paused, true);
+  lowMemory.music.currentTime = 4;
+  lowMemory.frame(40); assert.equal(lowMemory.state.mode, 'over');
+  assert.equal(lowMemory.music.paused, false, 'Collision keeps music playing in the results dialog');
   assert.equal(lowMemory.refs.lossDialog.open, true); assert.ok(lowMemory.refs.lossPoster.src);
   for (let t = 60; t <= 1800; t += 20) lowMemory.frame(t);
   const settledPaints = lowMemory.paints;
   for (let t = 1820; t <= 2400; t += 20) lowMemory.frame(t);
   assert.equal(lowMemory.paints, settledPaints, 'Finished game stops repainting');
   lowMemory.click('retryButton'); assert.equal(lowMemory.refs.lossDialog.open, false); assert.equal(lowMemory.music.paused, false);
+  assert.equal(lowMemory.music.plays, 1, 'Retry keeps the active audio stream');
+  assert.equal(lowMemory.music.currentTime, 4, 'Retry keeps the current playback position');
+
+  g.click('pauseButton');
+  g.music.paused = true; g.music.error = { code: 2 }; g.music.currentTime = 8;
+  g.events.online();
+  assert.equal(g.music.paused, false, 'Network recovery resumes interrupted audio');
+  assert.equal(g.music.currentTime, 8, 'Network recovery keeps the current playback position');
 
   const distances = [];
   for (const hz of [60, 120]) {
