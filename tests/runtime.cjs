@@ -1,0 +1,105 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const C = require('../dist/game-core.js');
+const html = fs.readFileSync(require.resolve('../dist/index.html'), 'utf8');
+const source = fs.readFileSync(require.resolve('../dist/game.js'), 'utf8');
+
+function boot({ cacheAvailable = true, muted = false, blockAudio = false } = {}) {
+  const refs = {}, events = {}, documentEvents = {}, idle = [], storage = new Map();
+  if (muted) storage.set('tongwei-run-muted', '1');
+  let state, raf, paints = 0;
+  const drawn = [];
+  function classList() {
+    const values = new Set();
+    return { add: (...items) => items.forEach(x => values.add(x)), remove: (...items) => items.forEach(x => values.delete(x)), toggle(x, on) { if (on) values.add(x); else values.delete(x); } };
+  }
+  const context = new Proxy({}, { get(o, k) { return o[k] ||= (...args) => { if (k === 'clearRect') paints++; if (k === 'drawImage') drawn.push(args[0]); }; } });
+  for (const match of html.matchAll(/<([\w-]+)\s+([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+    const attrs = Object.fromEntries([...match[2].matchAll(/([\w-]+)="([^"]*)"/g)].map(x => [x[1], x[2]]));
+    const handlers = {};
+    refs[match[3]] = {
+      attrs, handlers, dataset: { src: attrs['data-src'] }, disabled: /\bdisabled\b/.test(match[2]),
+      open: false, textContent: '', firstChild: { nodeValue: '' }, classList: classList(), parentElement: { classList: classList() },
+      getAttribute: k => attrs[k] ?? null, setAttribute: (k, v) => { attrs[k] = v; },
+      addEventListener: (k, f) => { handlers[k] = f; },
+      showModal() { this.open = true; }, close() { this.open = false; },
+      get src() { return attrs.src; }, set src(v) { attrs.src = v; },
+      getBoundingClientRect: () => ({ width: 390, height: 378, left: 0, top: 0, right: 390, bottom: 378 })
+    };
+  }
+  const portrait = refs.portraitSource;
+  Object.assign(portrait, { complete: false, naturalWidth: 0, width: 192, height: 189, decode: () => Promise.resolve() });
+  const music = refs.backgroundMusic;
+  Object.assign(music, { paused: true, plays: 0, pauses: 0, error: null,
+    play() { this.plays++; if (blockAudio) return Promise.reject(new Error('NotAllowedError')); this.paused = false; return Promise.resolve(); },
+    pause() { this.pauses++; this.paused = true; }, load() { this.error = null; }
+  });
+  refs.game.getContext = () => context;
+  const document = { hidden: false, getElementById: id => refs[id], querySelector: () => ({ classList: classList() }),
+    addEventListener: (k, f) => { documentEvents[k] = f; },
+    createElement: () => ({ width: 0, height: 0, getContext: () => cacheAvailable ? context : null }) };
+  const window = { devicePixelRatio: 3, RunnerCore: { ...C, createState() { return state = C.createState(); } },
+    addEventListener: (k, f) => { events[k] = f; }, requestIdleCallback: f => idle.push(f) };
+  vm.runInNewContext(source, { window, document, ResizeObserver: class { observe() {} }, Math,
+    localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v) },
+    requestAnimationFrame: f => { raf = f; }, setTimeout: f => idle.push(f) });
+  return { refs, music, portrait, events, documentEvents, document, drawn, storage, idle,
+    get state() { return state; }, get paints() { return paints; },
+    async load() { portrait.complete = true; portrait.naturalWidth = 192; await portrait.onload(); },
+    click(id) { refs[id].handlers.click(); }, frame(ts) { raf(ts); }
+  };
+}
+
+(async () => {
+  const g = boot();
+  assert.equal(g.refs.startButton.disabled, true);
+  assert.ok(g.portrait.src.startsWith('data:image/png;base64,'), 'Portrait must not require its own network request');
+  const bytes = Buffer.from(g.portrait.src.split(',')[1], 'base64');
+  assert.ok(bytes.length < 60000, 'Embedded portrait stays lightweight');
+  assert.ok(bytes.readUInt32BE(16) <= 192 && bytes.readUInt32BE(20) <= 192);
+  assert.equal(g.music.getAttribute('preload'), 'none', 'Music does not compete with initial loading');
+  assert.equal(g.refs.lossPoster.getAttribute('src'), null, 'Poster is deferred');
+  g.click('startButton'); assert.equal(g.state.mode, 'ready'); assert.equal(g.music.plays, 0);
+  await g.load(); assert.equal(g.refs.startButton.disabled, false);
+  g.click('startButton'); assert.equal(g.state.mode, 'running'); assert.equal(g.music.plays, 1);
+  g.idle.forEach(f => f()); assert.equal(g.refs.lossPoster.src, 'assets/game-over-mobile.jpg');
+  g.click('soundButton'); assert.equal(g.music.paused, true); assert.equal(g.storage.get('tongwei-run-muted'), '1');
+  g.click('soundButton'); assert.equal(g.music.paused, false);
+  g.click('pauseButton'); assert.equal(g.state.mode, 'paused'); assert.equal(g.music.paused, true);
+  g.click('pauseButton'); assert.equal(g.state.mode, 'running'); assert.equal(g.music.paused, false);
+  g.refs.duckButton.handlers.pointerdown({ preventDefault() {}, pointerId: 1, currentTarget: { setPointerCapture() {} } });
+  assert.equal(g.state.ducking, true);
+  g.document.hidden = true; g.documentEvents.visibilitychange();
+  assert.equal(g.state.ducking, false); assert.equal(g.state.mode, 'paused'); assert.equal(g.music.paused, true);
+
+  const lowMemory = boot({ cacheAvailable: false });
+  await lowMemory.load(); lowMemory.click('startButton'); lowMemory.frame(20);
+  assert.ok(lowMemory.drawn.includes(lowMemory.portrait), 'Face still draws if a sprite canvas cannot be allocated');
+  lowMemory.state.obstacles = [{ type: 'cactus', x: lowMemory.state.x - 10, w: 31, h: 55 }];
+  lowMemory.frame(40); assert.equal(lowMemory.state.mode, 'over'); assert.equal(lowMemory.music.paused, true);
+  assert.equal(lowMemory.refs.lossDialog.open, true); assert.ok(lowMemory.refs.lossPoster.src);
+  for (let t = 60; t <= 1800; t += 20) lowMemory.frame(t);
+  const settledPaints = lowMemory.paints;
+  for (let t = 1820; t <= 2400; t += 20) lowMemory.frame(t);
+  assert.equal(lowMemory.paints, settledPaints, 'Finished game stops repainting');
+  lowMemory.click('retryButton'); assert.equal(lowMemory.refs.lossDialog.open, false); assert.equal(lowMemory.music.paused, false);
+
+  const distances = [];
+  for (const hz of [60, 120]) {
+    const g = boot(); await g.load(); g.click('startButton'); g.state.spawnIn = 1e6;
+    for (let i = 0; i <= hz; i++) g.frame(i * 1000 / hz);
+    assert.ok(g.paints <= 61, 'High refresh screens do not cause duplicate rendering work');
+    distances.push(g.state.distance);
+  }
+  assert.ok(Math.abs(distances[0] - distances[1]) / distances[0] < .02, 'Refresh rate must not change game speed');
+
+  const blocked = boot({ blockAudio: true }); await blocked.load(); blocked.click('startButton');
+  await Promise.resolve(); await Promise.resolve();
+  assert.equal(blocked.state.mode, 'running', 'An audio restriction cannot stop the game');
+  const muted = boot({ muted: true }); await muted.load(); muted.click('startButton'); assert.equal(muted.music.plays, 0);
+  const retry = boot(); retry.portrait.onerror(); assert.equal(retry.refs.startButton.disabled, false);
+  retry.click('startButton'); assert.equal(retry.refs.startButton.disabled, true);
+  await retry.load(); retry.click('startButton'); assert.equal(retry.state.mode, 'running');
+  console.log('Runtime checks passed: embedded face, loading/retry, low-memory fallback, music controls, visibility, touch release and 60/120 Hz timing.');
+})().catch(error => { console.error(error); process.exitCode = 1; });

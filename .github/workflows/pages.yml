@@ -24,7 +24,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify game physics
-        run: node tests/physics.cjs
+        run: |
+          node tests/physics.cjs
+          node tests/runtime.cjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -9,7 +9,7 @@
 - P：暂停 / 继续。
 - 手机：点击场景或跳跃按钮，按住下蹲按钮躲避。
 - 避开仙人掌和飞鸟，奔跑会逐渐加速，最高分保存在当前浏览器。
-- 音效默认关闭，可通过右上角按钮开启。
+- 点击开始后循环播放用户提供的《同微同卫》背景音乐，暂停、失败或离开页面时暂停播放；右上角可关闭音乐和音效，并记住静音选择。
 
 ## 本地运行
 
@@ -19,7 +19,7 @@
 python3 -m http.server 4173 --directory dist
 ```
 
-然后访问 http://localhost:4173 。字体无法联网时会自动使用系统字体。
+然后访问 http://localhost:4173 。页面使用系统字体，头像以小尺寸透明 PNG 内嵌在页面中，不依赖额外的图片网络请求。角色准备完成后才可开始，失败海报会在开局后延迟加载。
 
 ## GitHub Pages
 
@@ -29,6 +29,7 @@ python3 -m http.server 4173 --directory dist
 
 ```sh
 node tests/physics.cjs
+node tests/runtime.cjs
 node --check dist/game.js
 ```
 

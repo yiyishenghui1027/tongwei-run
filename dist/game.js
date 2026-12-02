@@ -4,18 +4,32 @@
   const canvas=$('game'), ctx=canvas.getContext('2d'), shell=document.querySelector('.game-shell');
   const C=window.RunnerCore;
   const state=C.createState();
-  let worldW=1100, worldH=402, clock=0, last=0, soundEnabled=false, audio, best=0, jumpPointer=null, duckPointer=null, jumpKeyHeld=false;
+  let worldW=1100, worldH=402, clock=0, last=0, lastDraw=0, soundEnabled=true, audio, best=0, jumpPointer=null, duckPointer=null, jumpKeyHeld=false;
   let particles=[], milestoneTimer=0, shake=0, bestAtStart=0, newRecordShown=false;
-  try {best=Math.max(0,Number(localStorage.getItem('tongwei-run-best'))||0);} catch {}
-  const head=new Image(), headSprites=new Map();
-  head.onload=()=>{
+  let characterReady=false, characterFailed=false, sceneDirty=true, posterQueued=false;
+  try {best=Math.max(0,Number(localStorage.getItem('tongwei-run-best'))||0);soundEnabled=localStorage.getItem('tongwei-run-muted')!=='1';} catch {}
+  const music=$('backgroundMusic');music.volume=.4;
+  const head=$('portraitSource'), headSprites=new Map(), portraitData=head.getAttribute('src');
+  async function prepareCharacter(){
+    if(characterReady||!head.naturalWidth)return;
+    try {if(head.decode)await head.decode();} catch {}
     for(const [w,h] of [[58,64],[44,48]]){
-      const sprite=document.createElement('canvas');sprite.width=w*3;sprite.height=h*3;
-      const spriteCtx=sprite.getContext('2d');spriteCtx.imageSmoothingQuality='high';
-      spriteCtx.drawImage(head,0,0,sprite.width,sprite.height);headSprites.set(w,sprite);
+      try {
+        const sprite=document.createElement('canvas');sprite.width=w*3;sprite.height=h*3;
+        const spriteCtx=sprite.getContext('2d');
+        if(spriteCtx){spriteCtx.imageSmoothingQuality='high';spriteCtx.drawImage(head,0,0,sprite.width,sprite.height);headSprites.set(w,sprite);}
+      }catch{}
     }
+    characterReady=true;characterFailed=false;sceneDirty=true;
+    $('startButton').disabled=false;$('startLabel').textContent='开始奔跑';
+    $('statusText').textContent='起跑线已就位，就等你啦';
+  }
+  head.onload=prepareCharacter;
+  head.onerror=()=>{
+    characterFailed=true;$('startButton').disabled=false;$('startLabel').textContent='重试角色加载';
+    $('statusText').textContent='角色还没准备好，点击重试';
   };
-  head.src='assets/tongwei-head.png';
+  if(head.complete&&head.naturalWidth)prepareCharacter();
   const palette={ink:'#2c3941',orange:'#ed7145',faint:'#e4e9ec',cloud:'#dce3e7',sand:'#cdd5db'};
 
   function resize(){
@@ -25,6 +39,7 @@
     if(canvas.width!==width)canvas.width=width;if(canvas.height!==height)canvas.height=height;
     worldW=Math.max(560,r.width);worldH=402;
     state.width=worldW;state.x=Math.min(150,worldW*.19);state.ground=310;
+    sceneDirty=true;
   }
   new ResizeObserver(resize).observe(canvas);resize();
   function padded(n){return Math.floor(n).toString().padStart(5,'0');}
@@ -35,6 +50,27 @@
     if($('best').textContent!==record)$('best').textContent=record;
   }
   updateScore();
+  function syncSoundButton(){
+    $('soundButton').classList.toggle('sound-on',soundEnabled);
+    const label=soundEnabled?'关闭背景音乐和音效':'开启背景音乐和音效';
+    $('soundButton').setAttribute('aria-label',label);$('soundButton').title=label;
+    $('soundButton').setAttribute('aria-pressed',String(soundEnabled));
+  }
+  syncSoundButton();
+  function playMusic(){
+    if(!soundEnabled||state.mode!=='running'||document.hidden)return;
+    try {
+      if(music.error)music.load();
+      const playing=music.play();
+      if(playing&&playing.then)playing.then(()=>{if(!soundEnabled||state.mode!=='running'||document.hidden)music.pause();}).catch(()=>{});
+    }catch{}
+  }
+  function stopMusic(){music.pause();}
+  function preparePoster(){
+    if(posterQueued)return;posterQueued=true;
+    const load=()=>{const poster=$('lossPoster');if(!poster.getAttribute('src'))poster.src=poster.dataset.src;};
+    if(window.requestIdleCallback)window.requestIdleCallback(load,{timeout:1800});else setTimeout(load,600);
+  }
   function beep(type){
     if(!soundEnabled)return;
     try{
@@ -49,13 +85,17 @@
   }
   function start(){
     if($('helpDialog').open)return;
+    if(!characterReady){
+      if(characterFailed){characterFailed=false;$('startButton').disabled=true;$('startLabel').textContent='准备角色中…';head.src=portraitData;}
+      return;
+    }
     if($('lossDialog').open)$('lossDialog').close();
     C.start(state);particles=[];shake=0;newRecordShown=false;bestAtStart=best;
     $('overlay').classList.add('hidden');shell.classList.remove('paused','game-over');
     $('pauseButton').disabled=false;$('pauseButton').setAttribute('aria-label','暂停游戏');
     $('speedLabel').parentElement.classList.add('active');
     $('statusText').textContent='保持微笑，前方一路好风景';$('sceneCaption').textContent='晴空万里 · 适合奔跑';
-    $('milestone').classList.remove('show');updateScore();
+    $('milestone').classList.remove('show');sceneDirty=true;updateScore();playMusic();preparePoster();
   }
   function showOverlay(kicker,title,copy,button,hint){
     $('overlayKicker').textContent=kicker;$('overlayTitle').textContent=title;$('overlayCopy').textContent=copy;
@@ -63,6 +103,7 @@
     $('overlay').classList.remove('hidden');
   }
   function end(){
+    stopMusic();
     C.releaseJump(state);C.duck(state,false);shake=.22;beep('crash');
     burst(state.x,state.ground-state.y-35,13,palette.orange);
     const isBest=state.score>bestAtStart;
@@ -72,17 +113,20 @@
     $('statusText').textContent=`已越过 ${state.passed} 个障碍，下次一定跑更远`;
     showOverlay(isBest?'A NEW PERSONAL BEST':'EVERY JUMP IS A NEW START',isBest?'新纪录，笑容加分！':'哎呀，小问题。',`这次跑了 ${state.score} 米。${isBest?'你又超越了自己。':'调整一下，快乐再出发。'}`,'再跑一次','按 <kbd>空格</kbd> 再来一次');
     $('lossScore').textContent=`本次跑了 ${state.score} 米 · 最佳 ${best} 米`;
+    const poster=$('lossPoster');if(!poster.getAttribute('src'))poster.src=poster.dataset.src;
     if(!$('lossDialog').open)$('lossDialog').showModal();
     updateScore();
   }
   function pause(){
     if(state.mode==='running'){
       state.mode='paused';C.releaseJump(state);C.duck(state,false);shell.classList.add('paused');
+      stopMusic();
       milestoneTimer=0;$('milestone').classList.remove('show');
       $('pauseButton').setAttribute('aria-label','继续游戏');$('speedLabel').textContent='已暂停';
       showOverlay('TAKE A LITTLE BREATHER','歇口气，再出发。','好风景会等你回来。','继续奔跑','按 <kbd>P</kbd> 或 <kbd>空格</kbd> 继续');
     }else if(state.mode==='paused'){
       state.mode='running';shell.classList.remove('paused');$('overlay').classList.add('hidden');$('pauseButton').setAttribute('aria-label','暂停游戏');
+      sceneDirty=true;playMusic();
     }
   }
   function jumpAction(){
@@ -101,8 +145,9 @@
   });
   $('pauseButton').addEventListener('click',pause);
   $('soundButton').addEventListener('click',()=>{
-    soundEnabled=!soundEnabled;$('soundButton').classList.toggle('sound-on',soundEnabled);
-    $('soundButton').setAttribute('aria-label',soundEnabled?'关闭音效':'开启音效');$('soundButton').title=soundEnabled?'关闭音效':'开启音效';if(soundEnabled)beep('milestone');
+    soundEnabled=!soundEnabled;syncSoundButton();
+    try{localStorage.setItem('tongwei-run-muted',soundEnabled?'0':'1');}catch{}
+    if(soundEnabled)playMusic();else stopMusic();
   });
   $('helpButton').addEventListener('click',()=>{if(state.mode==='running')pause();$('helpDialog').showModal();});
   function closeHelp(){$('helpDialog').close();}
@@ -121,8 +166,9 @@
   });
   window.addEventListener('keyup',e=>{if(['Space','ArrowUp'].includes(e.code)){jumpKeyHeld=false;C.releaseJump(state);}if(e.code==='ArrowDown')C.duck(state,false);});
   function releaseControls(){jumpPointer=null;duckPointer=null;jumpKeyHeld=false;C.releaseJump(state);C.duck(state,false);}
-  window.addEventListener('blur',()=>{releaseControls();if(state.mode==='running')pause();});
-  document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseControls();if(state.mode==='running')pause();}});
+  window.addEventListener('blur',()=>{releaseControls();stopMusic();if(state.mode==='running')pause();});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){releaseControls();stopMusic();if(state.mode==='running')pause();}});
+  window.addEventListener('pagehide',()=>{releaseControls();stopMusic();if(state.mode==='running')pause();});
   for(const el of [canvas,$('jumpButton')]){
     el.addEventListener('pointerdown',e=>{e.preventDefault();jumpPointer=e.pointerId;el.setPointerCapture(e.pointerId);jumpAction();});
     el.addEventListener('pointerup',e=>{if(e.pointerId===jumpPointer){jumpPointer=null;C.releaseJump(state);}});
@@ -186,17 +232,12 @@
   }
   function drawHead(x,y,w,h,tilt){
     ctx.save();ctx.translate(x,y);ctx.rotate(tilt);
-    const sprite=headSprites.get(w);
-    if(sprite){ctx.drawImage(sprite,-w/2,-h,w,h);}
-    else{ // The photographic cutout is preferred; this keeps the first frame usable while it decodes.
-      ctx.fillStyle='#b87e64';ctx.beginPath();ctx.ellipse(0,-h*.48,w*.42,h*.46,0,0,Math.PI*2);ctx.fill();
-      ctx.fillStyle='#26343c';ctx.beginPath();ctx.ellipse(0,-h*.8,w*.43,h*.2,0,Math.PI,Math.PI*2);ctx.fill();
-      line([[-8,-h*.5],[-5,-h*.53],[-2,-h*.5]],'#513d36',1.5);line([[5,-h*.5],[8,-h*.53],[11,-h*.5]],'#513d36',1.5);
-      ctx.beginPath();ctx.arc(2,-h*.36,9,0,Math.PI);ctx.strokeStyle='#633d31';ctx.stroke();
-    }
+    const sprite=headSprites.get(w)||head;
+    if(characterReady)ctx.drawImage(sprite,-w/2,-h,w,h);
     ctx.restore();
   }
   function player(){
+    if(!characterReady)return;
     const running=state.mode==='running'||state.mode==='ready';
     const phase=running?clock*17:0;
     const ducking=state.ducking&&state.y<1;
@@ -247,7 +288,14 @@
     ctx.restore();
   }
   function frame(ts){
-    const dt=Math.min((ts-last)/1000||0,.04);last=ts;if(state.mode!=='paused')clock+=dt;
+    requestAnimationFrame(frame);
+    const frameInterval=1000/60,elapsed=ts-lastDraw;
+    if(elapsed<frameInterval-.5)return;
+    lastDraw+=Math.max(1,Math.floor((elapsed+.5)/frameInterval))*frameInterval;
+    const dt=Math.min((ts-last)/1000||0,.04);last=ts;
+    if(state.mode==='paused'&&!sceneDirty)return;
+    if(state.mode==='over'&&!particles.length&&shake<=0&&!sceneDirty)return;
+    if(state.mode!=='paused')clock+=dt;
     if(state.mode==='running'){
       C.step(state,dt);
       for(const event of state.events){
@@ -266,7 +314,7 @@
       }
     }
     if(state.mode!=='paused'){stepParticles(dt);shake=Math.max(0,shake-dt);if(milestoneTimer>0){milestoneTimer-=dt;if(milestoneTimer<=0)$('milestone').classList.remove('show');}}
-    render();requestAnimationFrame(frame);
+    render();sceneDirty=false;
   }
   requestAnimationFrame(frame);
   // Read-only state is useful when diagnosing a saved game or browser issue.
